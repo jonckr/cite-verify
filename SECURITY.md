@@ -67,7 +67,7 @@ cite-verify does **not** defend against:
 
 ## Reporting vulnerabilities
 
-If you find a security issue, please email cite-verify@jonckr.dev rather than opening a public issue. Include:
+If you find a security issue, **do not open a public issue.** Instead, [open a private security advisory](https://github.com/jonckr/cite-verify/security/advisories/new) on the repository. Include:
 
 1. Description of the vulnerability
 2. Steps to reproduce
