@@ -61,7 +61,7 @@ Under the hood, the matching logic handles the major edge cases that an adversar
 - **LaTeX stripping** — `\emph{Learning}`, `$\ell_1$`, and similar LaTeX commands are normalized out before comparison.
 - **Multiset semantics** — repeated words are preserved in the comparison (not collapsed to sets), so "very very deep learning" and "very deep learning" don't match perfectly.
 
-See [SECURITY.md](./SECURITY.md) for the full threat model and mitigations, and `tests/test_title_match.sh` for the 20-case adversarial test suite.
+See [SECURITY.md](./SECURITY.md) for the full threat model and mitigations, `tests/test_title_match.sh` for the 20-case adversarial test suite, and `tests/smoke.sh` for the end-to-end smoke tests.
 
 ## Installation
 
@@ -156,8 +156,8 @@ cite-verify is narrower: **post-write, metadata-only, Crossref-first, academic-f
 cite-verify gets better when users share catches and report bugs. The most valuable contributions:
 
 - **Share a catch.** If cite-verify caught a hallucination in your work, post it in [Discussions → Catches](https://github.com/jonckr/cite-verify/discussions). Anonymize freely.
-- **Report a false positive.** If cite-verify flagged a correct citation, [open an issue](https://github.com/jonckr/cite-verify/issues/new). False positives get fixed first.
-- **Report a false negative.** If a hallucinated citation slipped past cite-verify, [open an issue](https://github.com/jonckr/cite-verify/issues/new). Missed hallucinations are the failure mode the tool exists to prevent.
+- **Report a false positive.** If cite-verify flagged a correct citation, [open an issue](https://github.com/jonckr/cite-verify/issues/new?template=false-positive.yml). False positives get fixed first.
+- **Report a false negative.** If a hallucinated citation slipped past cite-verify, [open an issue](https://github.com/jonckr/cite-verify/issues/new?template=false-negative.yml). Missed hallucinations are the failure mode the tool exists to prevent.
 - **Suggest improvements.** Feature ideas belong in [Discussions → Ideas](https://github.com/jonckr/cite-verify/discussions) before they become issues.
 - **Contribute code.** Small patches via PR. Large changes start with a Discussion. See [CONTRIBUTING.md](./CONTRIBUTING.md) for details.
 
