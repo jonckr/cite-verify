@@ -1,0 +1,4 @@
+# cite-verify v0.2 - pinned transitive deps for the BibTeX parser subprocess.
+# Installed via: scripts/install_deps.sh (uses pip --require-hashes --target=./vendor)
+# Verified at every invocation via: scripts/verify_deps.sh
+bibtexparser==1.4.2 --hash=sha256:dd5d54a1ec6d27b6485ce2f6b9aa514b183fb2b8d4bf5f19333a906eedaf8eaa
