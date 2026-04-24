@@ -16,3 +16,5 @@ cache/*
 .omc/
 docs/specs/
 docs/plans/
+vendor/
+!vendor/.integrity-manifest.sha256
