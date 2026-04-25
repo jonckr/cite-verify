@@ -189,29 +189,18 @@ VERDICT=$(awk -v f="$F1" 'BEGIN {
 }')
 
 # Containment computation (non-promoting advisory data).
-# Determine if the shorter normalized title is a substring of the longer.
-# Uses case/glob so no external tools needed; portable bash 3.2.
-SHORT_LEN=${#EXPECTED_NORM}
-LONG_LEN=${#CANONICAL_NORM}
-if [ "$SHORT_LEN" -gt "$LONG_LEN" ]; then
-    EXPECTED_CHECK="$CANONICAL_NORM"
-    LONG_CHECK="$EXPECTED_NORM"
-    MIN_LEN=$LONG_LEN
-    MAX_LEN=$SHORT_LEN
-else
-    EXPECTED_CHECK="$EXPECTED_NORM"
-    LONG_CHECK="$CANONICAL_NORM"
-    MIN_LEN=$SHORT_LEN
-    MAX_LEN=$LONG_LEN
+# Measures token-recall on the shorter side: intersection / min(expected, canonical)
+# meaningful token count. When the shorter title's tokens are fully contained in
+# the longer, this equals 1.0 (perfect containment). Advisory fires in lint.sh
+# only if F1 in [0.60, 0.85) AND this value >= 0.90.
+MIN_COUNT=$EXPECTED_COUNT
+if [ "$CANONICAL_COUNT" -lt "$MIN_COUNT" ]; then
+    MIN_COUNT=$CANONICAL_COUNT
 fi
 OVERLAP_PCT=0
-case "$LONG_CHECK" in
-    *"$EXPECTED_CHECK"*)
-        if [ "$MAX_LEN" -gt 0 ]; then
-            OVERLAP_PCT=$(awk -v s="$MIN_LEN" -v l="$MAX_LEN" 'BEGIN{printf "%.2f", s/l}')
-        fi
-        ;;
-esac
+if [ "$MIN_COUNT" -gt 0 ] && [ "$INTERSECTION_COUNT" -gt 0 ]; then
+    OVERLAP_PCT=$(awk -v i="$INTERSECTION_COUNT" -v m="$MIN_COUNT" 'BEGIN{printf "%.2f", i/m}')
+fi
 
 jq -n \
     --arg v "$VERDICT" \
