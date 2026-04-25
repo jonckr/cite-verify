@@ -18,8 +18,8 @@ Advisories are **not** verdict changes. A `[?] PARTIAL_MATCH -- matched a book-c
 
 Advisory types in v0.2:
 
-- **`advisory: book_candidate`** - Crossref's top hit was a book chapter, but a sibling book record exists with the same author, year, and a strong title match. The named book record is likely what you meant. Confirm, then replace the DOI in your bibliography.
-- **`advisory: substring_match`** - The citation title is a 90%+ substring of a candidate Crossref record, but F1 scoring puts them in the PARTIAL zone (usually due to subtitle length differences). Confirm the candidate record matches the paper you read.
+- **`advisory: book_candidate`** - Crossref's top hit was a book chapter, but a sibling book record exists with the same first author and a strong title match (F1 > 0.85). The named book record is likely what you meant. Confirm, then replace the DOI in your bibliography.
+- **`advisory: token_containment`** - The citation title tokens are 90%+ contained within a candidate Crossref record, but F1 scoring puts them in the PARTIAL zone (usually due to subtitle length differences). Confirm the candidate record matches the paper you read.
 
 ## Diagnosis (on `[TODO]` entries)
 
@@ -32,9 +32,10 @@ Every `NEEDS_MANUAL_VERIFICATION` carries a `diagnosis: {reason, context}` objec
 | `bibtex_parse_error` | Open the `.bib` at the line named in `context` and fix the syntax. |
 | `bibtex_parse_timeout` | Input is pathological; split the `.bib` into smaller batches. |
 | `bibtex_entry_malformed` | Fix the one entry named in `context`; others continue. |
+| `insufficient_title_tokens` | The cited title has fewer than 3 meaningful tokens after stopword removal; automated F1 matching is unreliable. Verify manually. |
 | `crossref_rate_limited` | Wait a minute and re-run; Crossref's polite pool has quotas. |
 | `network_unavailable` | Check your internet connection. |
-| `backend_server_error` | Crossref is returning 5xx; try again later. |
+| `backend_server_error` | Crossref returned an HTTP 4xx or 5xx error; try again later or check the Crossref status page. |
 | `input_over_size` | Input exceeds the 60-citation cap; split into batches. |
 
 ## Duplicates

@@ -10,8 +10,8 @@
 - Severity icons in the Markdown report (`[OK]`, `[?]`, `[!]`, `[X]`, `[TODO]`)
 - `DUPLICATE_ENTRY` detection warning
 - Edition-normalization preprocessing (`"2nd edition"` stripped before F1)
-- Book-vs-chapter and substring-containment advisories on PARTIAL_MATCH (non-promoting)
-- `diagnosis: {reason, context}` object on every NEEDS_MANUAL verdict
+- Book-vs-chapter and token-containment advisories on PARTIAL_MATCH (non-promoting)
+- `diagnosis: {reason, context}` object on every NEEDS_MANUAL verdict; reason enum includes `python3_unavailable`, `deps_integrity_fail`, `bibtex_parse_error`, `bibtex_parse_timeout`, `bibtex_entry_malformed`, `insufficient_title_tokens`, `crossref_rate_limited`, `network_unavailable`, `backend_server_error`, `input_over_size`
 - Read-only log directory fallback to `$TMPDIR`
 - Migration guide `docs/MIGRATION_v0.1_v0.2.md`
 - Security vectors 11, 12, 13, 16 documented in `SECURITY.md`

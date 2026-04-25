@@ -271,9 +271,12 @@ while IFS= read -r record; do
             elif printf '%s' "$http_sc" | grep -qE '^5'; then
                 diagnosis_reason="backend_server_error"
                 diagnosis_context="Crossref returned HTTP ${http_sc}; try again later"
+            elif printf '%s' "$http_sc" | grep -qE '^4'; then
+                diagnosis_reason="backend_server_error"
+                diagnosis_context="Crossref returned HTTP ${http_sc}"
             else
                 diagnosis_reason="network_unavailable"
-                diagnosis_context="network unreachable (HTTP ${http_sc}); check connectivity"
+                diagnosis_context="network unreachable; check connectivity"
             fi
         fi
         # lookup_mode=insufficient_data and ok=false is not an HTTP error; no diagnosis set.
@@ -308,12 +311,17 @@ while IFS= read -r record; do
             fi
             ;;
         INSUFFICIENT)
-            status="NEEDS_MANUAL_VERIFICATION" ;;
+            status="NEEDS_MANUAL_VERIFICATION"
+            diagnosis_reason="insufficient_title_tokens"
+            diagnosis_context="title has fewer than 3 meaningful tokens after stopword removal; cannot reliably F1-match"
+            ;;
         *)
             if [ "$ok" = "true" ]; then
-                status="NEEDS_MANUAL_VERIFICATION"
-            else
+                # ok=true but hit_count=0 (Crossref returned empty records): genuinely not found.
                 status="NOT_FOUND"
+            else
+                # ok=false: network/backend error prevented lookup; do not declare not-found.
+                status="NEEDS_MANUAL_VERIFICATION"
             fi
             ;;
     esac
@@ -357,24 +365,43 @@ while IFS= read -r record; do
         ADVISORY=""
 
         # Book-vs-chapter advisory: check Crossref response structure.
+        # Enforces the same 3 predicates as --advisory-probe:
+        #   (1) top hit type is "book-chapter"
+        #   (2) sibling first author family name matches citation first author
+        #   (3) sibling title has F1 > 0.85 against the cited title
         TOP_TYPE=$(printf '%s' "$lookup_result" | jq -r '.records[0].type // ""' 2>/dev/null || true)
         if [ "$TOP_TYPE" = "book-chapter" ]; then
-            BOOK_CAND=$(printf '%s' "$lookup_result" | jq -r '
-              [.records[] | select(.type == "monograph" or .type == "book")][0]
-              | if . then (.DOI // .doi // "") + "|" + (.title // .title[0] // "") else "" end
-            ' 2>/dev/null || true)
-            if [ -n "$BOOK_CAND" ] && [ "$BOOK_CAND" != "|" ]; then
-                BOOK_DOI=$(printf '%s' "$BOOK_CAND" | cut -d'|' -f1)
-                BOOK_TITLE=$(printf '%s' "$BOOK_CAND" | cut -d'|' -f2-)
-                ADVISORY=$(jq -n --arg doi "$BOOK_DOI" --arg title "$BOOK_TITLE" \
-                  '{type:"book_candidate", doi:$doi, title:$title}')
-            fi
+            # citation first_author is already extracted above (family name from parse_citation).
+            CAND_COUNT=$(printf '%s' "$lookup_result" | jq '[.records[] | select(.type == "monograph" or .type == "book")] | length' 2>/dev/null || echo 0)
+            i=0
+            while [ "$i" -lt "$CAND_COUNT" ]; do
+                CAND_FAMILY=$(printf '%s' "$lookup_result" | jq -r --argjson i "$i" \
+                  '[.records[] | select(.type == "monograph" or .type == "book")][$i].authors[0].family // ""' 2>/dev/null || true)
+                # Author check: citation first_author must match candidate first author family name.
+                if [ -n "$CAND_FAMILY" ] && [ -n "$first_author" ] && \
+                   printf '%s' "$CAND_FAMILY" | grep -qi "$(printf '%s' "$first_author" | cut -d' ' -f1)"; then
+                    CAND_TITLE=$(printf '%s' "$lookup_result" | jq -r --argjson i "$i" \
+                      '[.records[] | select(.type == "monograph" or .type == "book")][$i].title // ""' 2>/dev/null || true)
+                    CAND_DOI_B=$(printf '%s' "$lookup_result" | jq -r --argjson i "$i" \
+                      '[.records[] | select(.type == "monograph" or .type == "book")][$i].DOI // ""' 2>/dev/null || true)
+                    if [ -n "$CAND_TITLE" ] && [ -n "$title" ]; then
+                        BOOK_MATCH=$("$MATCHER" "$title" "$CAND_TITLE" 2>/dev/null || echo '{"verdict":"ERROR","f1":0}')
+                        BOOK_F1=$(printf '%s' "$BOOK_MATCH" | jq -r '.f1 // 0')
+                        if awk -v f="$BOOK_F1" 'BEGIN{exit !(f > 0.85)}'; then
+                            ADVISORY=$(jq -n --arg doi "$CAND_DOI_B" --arg cand_title "$CAND_TITLE" \
+                              '{type:"book_candidate", doi:$doi, title:$cand_title}')
+                            break
+                        fi
+                    fi
+                fi
+                i=$((i + 1))
+            done
         fi
 
         # Containment advisory (only if book advisory did not fire).
         if [ -z "$ADVISORY" ]; then
             CONT_F1=$(printf '%s' "$match_result" | jq -r '.f1 // 0')
-            CONT_OVERLAP=$(printf '%s' "$match_result" | jq -r '.containment_overlap_pct // 0')
+            CONT_OVERLAP=$(printf '%s' "$match_result" | jq -r '.token_containment_pct // 0')
             if awk -v f="$CONT_F1" 'BEGIN{exit !(f >= 0.60 && f < 0.85)}' && \
                awk -v o="$CONT_OVERLAP" 'BEGIN{exit !(o >= 0.90)}'; then
                 CAND_DOI=$(printf '%s' "$lookup_result" | jq -r '.records[0].DOI // .records[0].doi // ""' 2>/dev/null || true)
@@ -382,7 +409,7 @@ while IFS= read -r record; do
                   --argjson f "$CONT_F1" \
                   --argjson o "$CONT_OVERLAP" \
                   --arg doi "$CAND_DOI" \
-                  '{type:"substring_match", f1:$f, overlap_pct:$o, candidate_doi:$doi}')
+                  '{type:"token_containment", f1:$f, overlap_pct:$o, candidate_doi:$doi}')
             fi
         fi
 

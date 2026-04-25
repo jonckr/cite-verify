@@ -26,7 +26,7 @@ v0.1 treated `(2022a)` as literal text; the year field emerged as `2022a` and do
 
 1. **Edition normalization (preprocessing):** `"2nd edition"`, `"rev. ed."`, `"updated edition"`, etc. are stripped from both the citation and the Crossref record before F1 scoring.
 2. **Book-vs-chapter advisory (non-promoting):** when Crossref's top hit is a `book-chapter` and a sibling `monograph` / `book` record matches, the report surfaces the candidate book record as an advisory. Verdict label stays `PARTIAL_MATCH`.
-3. **Substring-containment advisory (non-promoting, 90%):** when F1 is in `[0.60, 0.85)` and one title is a 90%-substring of the other, the report surfaces the containment candidate.
+3. **Token-containment advisory (non-promoting, 90%):** when F1 is in `[0.60, 0.85)` and the shorter title's tokens are 90%-contained in the longer title, the report surfaces the containment candidate.
 
 Neither advisory ever auto-upgrades PARTIAL_MATCH to VERIFIED. A false VERIFIED is a false negative on a hallucination, and safety dominates cosmetic improvement.
 
@@ -41,9 +41,10 @@ v0.1 frequently produced bare `NEEDS_MANUAL` with no reason. v0.2 fails closed a
 | `bibtex_parse_error` | Python parser returned nonzero | Check `.bib` for the line number in context string |
 | `bibtex_parse_timeout` | parser exceeded 10s | Input likely pathological; split it |
 | `bibtex_entry_malformed` | one entry bad, others OK | Fix the named line |
+| `insufficient_title_tokens` | Cited title has fewer than 3 meaningful tokens after stopword removal; F1 matching unsafe | Verify manually |
 | `crossref_rate_limited` | Crossref 429 after 3 retries | Wait and rerun |
 | `network_unavailable` | Local network unreachable (DNS / route / timeout) | Check your internet connection |
-| `backend_server_error` | Crossref returned HTTP 5xx | Try again later; Crossref is down |
+| `backend_server_error` | Crossref returned HTTP 4xx or 5xx | Try again later; check Crossref status |
 | `input_over_size` | > 60 citations | Split into batches |
 
 ### New: report rendering
