@@ -30,14 +30,15 @@ if [ ! -f "$MANIFEST" ]; then
 fi
 
 TMP_SHA=$(mktemp)
-trap 'rm -f "$TMP_SHA"' EXIT
+trap 'rm -f "$TMP_SHA"' EXIT INT TERM
 
 # Enumerate by filesystem walk, NOT by Python import. Sort for determinism
 # (matches the sort in install_deps.sh manifest baking).
+# awk strips the absolute vendor prefix so paths align with the baked manifest.
 find "$VENDOR_DIR/bibtexparser" -name '*.py' -type f -print0 \
     | sort -z \
     | xargs -0 shasum -a 256 \
-    | sed "s|$VENDOR_DIR/||" \
+    | awk -v prefix="$VENDOR_DIR/" '{ gsub(prefix, ""); print }' \
     > "$TMP_SHA"
 
 if ! diff -q "$MANIFEST" "$TMP_SHA" >/dev/null 2>&1; then

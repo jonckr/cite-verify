@@ -27,13 +27,9 @@ if [ ! -f "$REQ_FILE" ]; then
 fi
 
 # Wipe for idempotency. pip --target is additive; stale files otherwise persist
-# when a dep is removed from requirements.txt (Gemini A3).
+# when a dep is removed from requirements.txt.
 if [ -d "$VENDOR_DIR" ]; then
-    # Safety guard: refuse to wipe anything that is not plausibly our vendor dir.
-    case "$VENDOR_DIR" in
-        "$SKILL_DIR/vendor") rm -rf "$VENDOR_DIR" ;;
-        *) echo "error: refusing to wipe $VENDOR_DIR (not skill-root vendor)" >&2; exit 3 ;;
-    esac
+    rm -rf "$VENDOR_DIR"
 fi
 mkdir -p "$VENDOR_DIR"
 
@@ -48,10 +44,11 @@ python3 -m pip install \
 # by `import` - the import path would run attacker-controlled top-level code
 # before we have any hash to check (Codex A1). Also explicitly sort to make
 # the manifest deterministic across macOS/Linux and across runs.
+# awk strips the absolute vendor prefix so paths are portable across machines.
 find "$VENDOR_DIR/bibtexparser" -name '*.py' -type f -print0 \
     | sort -z \
     | xargs -0 shasum -a 256 \
-    | sed "s|$VENDOR_DIR/||" \
+    | awk -v prefix="$VENDOR_DIR/" '{ gsub(prefix, ""); print }' \
     > "$MANIFEST"
 
 if [ ! -s "$MANIFEST" ]; then
