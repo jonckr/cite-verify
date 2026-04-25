@@ -171,7 +171,9 @@ if [ "$INPUT_TYPE" = "bib" ]; then
     # BibTeX path: call parse_bibtex.py on the whole file, get a JSON array,
     # then write one record per line (jsonl) for the shared lookup loop.
     # entry_key is included by parse_bibtex.py from the bibtexparser ID field.
-    RAW_BIBTEX_JSON=$(PYTHONPATH="$SKILL_DIR/vendor" python3 -I \
+    # parse_bibtex.py self-roots vendor/ via sys.path; PYTHONPATH= is unnecessary
+    # under `python3 -I` (which would ignore it anyway).
+    RAW_BIBTEX_JSON=$(python3 -I \
         "$SKILL_DIR/scripts/parse_bibtex.py" "$TMPDIR_LOCAL/input.clean" 2>/dev/null \
         || echo '[]')
     count=$(printf '%s' "$RAW_BIBTEX_JSON" | jq 'length')
@@ -378,8 +380,10 @@ while IFS= read -r record; do
                 CAND_FAMILY=$(printf '%s' "$lookup_result" | jq -r --argjson i "$i" \
                   '[.records[] | select(.type == "monograph" or .type == "book")][$i].authors[0].family // ""' 2>/dev/null || true)
                 # Author check: citation first_author must match candidate first author family name.
+                # `grep -F` (fixed-string) prevents regex-injection if Crossref returns a family name
+                # containing regex metacharacters (`.`, `*`, `[`, etc.), per /security-review.
                 if [ -n "$CAND_FAMILY" ] && [ -n "$first_author" ] && \
-                   printf '%s' "$CAND_FAMILY" | grep -qi "$(printf '%s' "$first_author" | cut -d' ' -f1)"; then
+                   printf '%s' "$CAND_FAMILY" | grep -qiF "$(printf '%s' "$first_author" | cut -d' ' -f1)"; then
                     CAND_TITLE=$(printf '%s' "$lookup_result" | jq -r --argjson i "$i" \
                       '[.records[] | select(.type == "monograph" or .type == "book")][$i].title // ""' 2>/dev/null || true)
                     CAND_DOI_B=$(printf '%s' "$lookup_result" | jq -r --argjson i "$i" \
