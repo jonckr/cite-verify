@@ -37,6 +37,7 @@ trap 'rm -f "$TMP_SHA"' EXIT
 find "$VENDOR_DIR/bibtexparser" -name '*.py' -type f -print0 \
     | sort -z \
     | xargs -0 shasum -a 256 \
+    | sed "s|$VENDOR_DIR/||" \
     > "$TMP_SHA"
 
 if ! diff -q "$MANIFEST" "$TMP_SHA" >/dev/null 2>&1; then

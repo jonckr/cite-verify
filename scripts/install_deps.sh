@@ -51,6 +51,7 @@ python3 -m pip install \
 find "$VENDOR_DIR/bibtexparser" -name '*.py' -type f -print0 \
     | sort -z \
     | xargs -0 shasum -a 256 \
+    | sed "s|$VENDOR_DIR/||" \
     > "$MANIFEST"
 
 if [ ! -s "$MANIFEST" ]; then
