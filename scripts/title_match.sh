@@ -37,6 +37,27 @@ CANONICAL_RAW="$2"
 # Stopwords — common English function words that inflate scores if retained.
 STOPWORDS=" a an the of in on at to for with and or but is are was were be been being as by from into about over under above below its this that these those it "
 
+# strip_edition: remove edition markers from already-lowercased titles.
+# Called AFTER Stage 5 (lowercase). Uses portable sed without \b or /i flags.
+# Fires ONLY when "edition" or "ed." is preceded by an ordinal or known modifier;
+# bare "edition" (e.g. "the complete edition of shakespeare") is kept intact.
+# Pattern structure: (space-or-start)(modifier)(space)(edition-token)(space-or-end).
+# We replace the whole match with a single space to preserve surrounding tokens.
+strip_edition() {
+    local text="$1"
+    # Numeric ordinals: 1st, 2nd, 3rd, 4th ... 99th edition/ed.
+    text=$(printf '%s' "$text" | sed -E 's/(^|[[:space:]])(1st|2nd|3rd|[0-9]+th)[[:space:]]+(edition|ed\.)([[:space:]]|$)/ /g')
+    # Written ordinals: first, second ... tenth edition/ed.
+    text=$(printf '%s' "$text" | sed -E 's/(^|[[:space:]])(first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth)[[:space:]]+(edition|ed\.)([[:space:]]|$)/ /g')
+    # Modifier words: revised, updated, expanded, student, international, anniversary edition/ed.
+    text=$(printf '%s' "$text" | sed -E 's/(^|[[:space:]])(revised|updated|expanded|student|international|anniversary)[[:space:]]+(edition|ed\.)([[:space:]]|$)/ /g')
+    # rev. ed. shorthand
+    text=$(printf '%s' "$text" | sed -E 's/(^|[[:space:]])rev\.?[[:space:]]+ed\.?([[:space:]]|$)/ /g')
+    # Collapse any runs of spaces left behind.
+    text=$(printf '%s' "$text" | tr -s ' ')
+    printf '%s' "$text"
+}
+
 # normalize: apply the full normalization pipeline to a single string.
 # Input: $1 (raw text)
 # Output: normalized text on stdout (never fails, falls back to identity)
@@ -63,6 +84,10 @@ normalize() {
     out=$(printf '%s\n' "$out" | sed -E 's/\\[a-zA-Z]+//g')
     # Stage 5: lowercase.
     out=$(printf '%s' "$out" | tr '[:upper:]' '[:lower:]')
+    # Stage 5.5: strip edition markers after lowercasing so patterns are case-stable.
+    # Fires only when "edition" or "ed." is preceded by an ordinal/modifier; bare
+    # "edition" (e.g. "the complete edition of shakespeare") is kept intact.
+    out=$(strip_edition "$out")
     # Stage 6: strip null bytes explicitly — bash can't carry them.
     out=$(printf '%s' "$out" | tr -d '\000')
     # Stage 7: replace any character that isn't alphanumeric OR whitespace
@@ -163,6 +188,31 @@ VERDICT=$(awk -v f="$F1" 'BEGIN {
     else                print "MISMATCH"
 }')
 
+# Containment computation (non-promoting advisory data).
+# Determine if the shorter normalized title is a substring of the longer.
+# Uses case/glob so no external tools needed; portable bash 3.2.
+SHORT_LEN=${#EXPECTED_NORM}
+LONG_LEN=${#CANONICAL_NORM}
+if [ "$SHORT_LEN" -gt "$LONG_LEN" ]; then
+    EXPECTED_CHECK="$CANONICAL_NORM"
+    LONG_CHECK="$EXPECTED_NORM"
+    MIN_LEN=$LONG_LEN
+    MAX_LEN=$SHORT_LEN
+else
+    EXPECTED_CHECK="$EXPECTED_NORM"
+    LONG_CHECK="$CANONICAL_NORM"
+    MIN_LEN=$SHORT_LEN
+    MAX_LEN=$LONG_LEN
+fi
+OVERLAP_PCT=0
+case "$LONG_CHECK" in
+    *"$EXPECTED_CHECK"*)
+        if [ "$MAX_LEN" -gt 0 ]; then
+            OVERLAP_PCT=$(awk -v s="$MIN_LEN" -v l="$MAX_LEN" 'BEGIN{printf "%.2f", s/l}')
+        fi
+        ;;
+esac
+
 jq -n \
     --arg v "$VERDICT" \
     --arg en "$EXPECTED_NORM" \
@@ -173,6 +223,7 @@ jq -n \
     --argjson ic "$INTERSECTION_COUNT" \
     --argjson ec "$EXPECTED_COUNT" \
     --argjson cc "$CANONICAL_COUNT" \
+    --argjson overlap "$OVERLAP_PCT" \
     '{
         verdict: $v,
         f1: $f1,
@@ -182,5 +233,6 @@ jq -n \
         expected_meaningful_count: $ec,
         canonical_meaningful_count: $cc,
         expected_normalized: $en,
-        canonical_normalized: $cn
+        canonical_normalized: $cn,
+        containment_overlap_pct: $overlap
     }'
