@@ -6,7 +6,7 @@ SKILL_DIR="$(cd "$(dirname "$0")/../.." && pwd)"
 CORPUS="$SKILL_DIR/tests/corpus/known-hallucination.bib"
 
 TMP=$(mktemp -d); trap 'rm -rf "$TMP"' EXIT
-"$SKILL_DIR/scripts/lint.sh" --emit-verdicts "$TMP/actual.jsonl" "$CORPUS" > /dev/null
+"$SKILL_DIR/scripts/lint.sh" --emit-verdicts "$TMP/actual.jsonl" "$CORPUS" > /dev/null || true
 
 STATUS=$(jq -r '.status' "$TMP/actual.jsonl")
 if [ "$STATUS" != "METADATA_MISMATCH" ]; then
