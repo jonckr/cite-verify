@@ -81,6 +81,19 @@ cat <<HEADER
 
 HEADER
 
+# DUPLICATE_ENTRY detection (Task 16, Tier-C per CCG).
+# Group by DOI when present; else by raw citation string. Warn per duplicate key.
+DUPES=$(jq -r '.claimed.doi // .claimed.raw' "$VERDICTS_FILE" | sort | uniq -d)
+if [ -n "$DUPES" ]; then
+    printf '### [WARN] DUPLICATE_ENTRY detected\n\n'
+    printf '%s\n' "$DUPES" | while IFS= read -r key; do
+        if [ -n "$key" ]; then
+            printf '  - `%s` appears more than once in the input.\n' "$(sanitize "$key")"
+        fi
+    done
+    printf '\n'
+fi
+
 # Critical issues section (metadata mismatches come first).
 if [ "$metadata_mismatch" -gt 0 ] || [ "$not_found" -gt 0 ]; then
     printf '## Critical issues\n\n'
