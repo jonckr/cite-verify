@@ -2,7 +2,23 @@
 
 > Catch LLM-hallucinated citations in academic bibliographies before they reach your reviewers.
 
-cite-verify is an open source [Claude Code](https://claude.com/claude-code) skill that verifies bibliography citations against canonical metadata from [Crossref](https://www.crossref.org). It specifically targets the failure mode where a large language model pairs a **real identifier** (DOI, NBER working paper number, arXiv ID) with a **fabricated title** — the hardest hallucination to catch by eye because the citation looks superficially correct.
+cite-verify is an open source [Claude Code](https://claude.com/claude-code) skill that verifies bibliography citations against canonical metadata from [Crossref](https://www.crossref.org). It specifically targets the failure mode where a large language model pairs a **real identifier** (DOI, NBER working paper number, arXiv ID) with a **fabricated title** - the hardest hallucination to catch by eye because the citation looks superficially correct.
+
+## New in v0.2
+
+- BibTeX support - pass `.bib` files directly, no APA reformatting
+- Richer diagnosis - every NEEDS_MANUAL carries a reason code and actionable context
+- Advisories on PARTIAL_MATCH - candidate books and containment hints (never auto-upgrades)
+- Severity icons and DUPLICATE_ENTRY warnings in the report
+
+See [docs/MIGRATION_v0.1_v0.2.md](docs/MIGRATION_v0.1_v0.2.md) for the upgrade path.
+
+**Install the BibTeX parser once:**
+
+```bash
+cd ~/.claude/skills/cite-verify
+scripts/install_deps.sh
+```
 
 ## The problem
 
@@ -14,7 +30,7 @@ Causal inference with imperfect instruments
 (NBER Working Paper No. 33344).
 ```
 
-Every part of that citation is plausible. The authors are real economists at the top of their field. The year is current. The working paper number is real. But the title is fabricated — the actual paper at NBER w33344 is **"Large Language Models: An Applied Econometric Framework."**
+Every part of that citation is plausible. The authors are real economists at the top of their field. The year is current. The working paper number is real. But the title is fabricated - the actual paper at NBER w33344 is **"Large Language Models: An Applied Econometric Framework."**
 
 This hallucination slips past a careful human reader because the identifier looks legitimate and the authors are the right people. It only gets caught when someone clicks through to the actual source paper and notices the mismatch. By the time that happens, the citation may already be in a draft that's been shared, reviewed, or submitted.
 
@@ -54,12 +70,12 @@ cite-verify is a bash skill that composes several small, focused scripts:
 
 Under the hood, the matching logic handles the major edge cases that an adversarial review identified:
 
-- **Subset attack resistance** — truncated titles like "Large Language Models" vs the full canonical title do NOT verify cleanly; they flag as PARTIAL_MATCH with F1 ≈ 0.67.
-- **Stopword inflation** — "on the" + any title won't falsely match (stopwords are filtered before comparison).
-- **Short-title guard** — titles with fewer than 3 meaningful tokens flag as INSUFFICIENT rather than risk a false positive.
-- **Unicode normalization** — "Über" and "Ueber" are treated as equivalent via Perl's `Unicode::Normalize::NFD`.
-- **LaTeX stripping** — `\emph{Learning}`, `$\ell_1$`, and similar LaTeX commands are normalized out before comparison.
-- **Multiset semantics** — repeated words are preserved in the comparison (not collapsed to sets), so "very very deep learning" and "very deep learning" don't match perfectly.
+- **Subset attack resistance** - truncated titles like "Large Language Models" vs the full canonical title do NOT verify cleanly; they flag as PARTIAL_MATCH with F1 ≈ 0.67.
+- **Stopword inflation** - "on the" + any title won't falsely match (stopwords are filtered before comparison).
+- **Short-title guard** - titles with fewer than 3 meaningful tokens flag as INSUFFICIENT rather than risk a false positive.
+- **Unicode normalization** - "Über" and "Ueber" are treated as equivalent via Perl's `Unicode::Normalize::NFD`.
+- **LaTeX stripping** - `\emph{Learning}`, `$\ell_1$`, and similar LaTeX commands are normalized out before comparison.
+- **Multiset semantics** - repeated words are preserved in the comparison (not collapsed to sets), so "very very deep learning" and "very deep learning" don't match perfectly.
 
 See [SECURITY.md](./SECURITY.md) for the full threat model and mitigations, `tests/test_title_match.sh` for the 20-case adversarial test suite, and `tests/smoke.sh` for the end-to-end smoke tests.
 
@@ -99,9 +115,9 @@ textutil -convert txt -stdout -- paper.docx | ~/.claude/skills/cite-verify/scrip
 
 ### Exit codes
 
-- `0` — all citations verified or partial-match; no critical issues found
-- `1` — at least one citation flagged as METADATA_MISMATCH or NOT_FOUND
-- `2` — internal error (bad input, API failure, script bug)
+- `0` - all citations verified or partial-match; no critical issues found
+- `1` - at least one citation flagged as METADATA_MISMATCH or NOT_FOUND
+- `2` - internal error (bad input, API failure, script bug)
 
 ## Scope and limits
 
@@ -116,9 +132,9 @@ This is v0.1. Deliberately narrow scope.
 - Maximum 1 MB input per invocation
 
 **Out of scope for v0.1:**
-- arXiv API lookups (deferred — arXiv has a 3-second rate limit and returns Atom XML, adding complexity)
-- OpenAlex (deferred — now requires an API key as of Feb 2026)
-- Claim grounding (checking whether the cited source actually supports a claim — different problem, different tool)
+- arXiv API lookups (deferred - arXiv has a 3-second rate limit and returns Atom XML, adding complexity)
+- OpenAlex (deferred - now requires an API key as of Feb 2026)
+- Claim grounding (checking whether the cited source actually supports a claim - different problem, different tool)
 - Full BibTeX parser (handles the naive case; complex nested braces and `@string` macros will parse imperfectly)
 - Retraction detection (a cached canonical record might still show a paper that's since been retracted)
 - Non-Latin scripts in titles (depends on Unicode normalization quality)
@@ -145,9 +161,9 @@ If you are building anything that uses LLM outputs as inputs to empirical resear
 
 cite-verify occupies a specific niche in the citation-tooling space. Other tools touch adjacent problems:
 
-- **[willoscar/research-units-pipeline-skills](https://github.com/willoscar/research-units-pipeline-skills)** — a 100-skill research pipeline framework including `citation-verifier`, which generates BibTeX from structured paper notes and verifies URLs via HTML title scraping. Best if you're building a research paper from scratch inside a structured pipeline. Different workflow position (build-stage, not post-write audit) and different verification mechanism (HTML scraping vs canonical API lookup).
+- **[willoscar/research-units-pipeline-skills](https://github.com/willoscar/research-units-pipeline-skills)** - a 100-skill research pipeline framework including `citation-verifier`, which generates BibTeX from structured paper notes and verifies URLs via HTML title scraping. Best if you're building a research paper from scratch inside a structured pipeline. Different workflow position (build-stage, not post-write audit) and different verification mechanism (HTML scraping vs canonical API lookup).
 
-- **[liangdabiao/claude-code-stock-deep-research-agent](https://github.com/liangdabiao/claude-code-stock-deep-research-agent)** — a financial research agent including `citation-validator`, which does LLM-based claim-to-source grounding with A-E source quality ratings. Best for checking whether factual claims in financial reports are actually supported by their sources. Different granularity (claim-level, not metadata-level) and different domain (finance, not academic).
+- **[liangdabiao/claude-code-stock-deep-research-agent](https://github.com/liangdabiao/claude-code-stock-deep-research-agent)** - a financial research agent including `citation-validator`, which does LLM-based claim-to-source grounding with A-E source quality ratings. Best for checking whether factual claims in financial reports are actually supported by their sources. Different granularity (claim-level, not metadata-level) and different domain (finance, not academic).
 
 cite-verify is narrower: **post-write, metadata-only, Crossref-first, academic-focused.**
 

@@ -9,6 +9,9 @@ Verifies bibliography citations against canonical bibliographic metadata from Cr
 
 ## When to use
 
+Use when:
+- Verifying a bibliography (`.bib`, `.tex`, `.md`, `.docx`, plain text) for hallucinated citations
+
 Invoke this skill when:
 
 - The user asks to check, verify, or lint citations in a document
@@ -38,7 +41,7 @@ Check the user's message in this order:
 # Pasted text mode:
 echo "<citation text>" | ~/.claude/skills/cite-verify/scripts/lint.sh
 
-# Multiple citations — separate with blank lines:
+# Multiple citations - separate with blank lines:
 printf 'Citation one here.\n\nCitation two here.\n' | ~/.claude/skills/cite-verify/scripts/lint.sh
 
 # File mode:
@@ -52,11 +55,11 @@ textutil -convert txt -stdout -- "/path/to/paper.docx" | ~/.claude/skills/cite-v
 
 The linter outputs a Markdown report with these verdict categories:
 
-- **VERIFIED** — the citation's metadata matches a canonical record. Safe to use.
-- **PARTIAL_MATCH** — a canonical record exists but one or more fields differ (e.g., year variance between working paper and published version). Review and confirm.
-- **METADATA_MISMATCH** — the identifier (DOI or NBER number) resolves to a paper with a different title. **This is the LLM-hallucination failure mode.** Almost always a mistake.
-- **NOT_FOUND** — no matching canonical record in Crossref. Could be a legitimate obscure source or a hallucinated paper. Manual verification required.
-- **NEEDS_MANUAL_VERIFICATION** — insufficient data to verify (very short title, missing fields).
+- **VERIFIED** - the citation's metadata matches a canonical record. Safe to use.
+- **PARTIAL_MATCH** - a canonical record exists but one or more fields differ (e.g., year variance between working paper and published version). Review and confirm.
+- **METADATA_MISMATCH** - the identifier (DOI or NBER number) resolves to a paper with a different title. **This is the LLM-hallucination failure mode.** Almost always a mistake.
+- **NOT_FOUND** - no matching canonical record in Crossref. Could be a legitimate obscure source or a hallucinated paper. Manual verification required.
+- **NEEDS_MANUAL_VERIFICATION** - insufficient data to verify (very short title, missing fields).
 
 Present the report to the user. If there are METADATA_MISMATCH or NOT_FOUND entries, surface them prominently and suggest that the user check each one before using the document.
 
