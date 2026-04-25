@@ -164,11 +164,11 @@ while IFS= read -r verdict; do
                 printf '  - **advisory:** matched a book-chapter. Candidate book record: `%s` - %s\n' \
                     "$(sanitize "$adv_doi")" "$(sanitize "$adv_title")"
                 ;;
-            substring_match)
+            token_containment)
                 adv_f1=$(printf '%s' "$verdict" | jq -r '.advisory.f1')
                 adv_overlap=$(printf '%s' "$verdict" | jq -r '.advisory.overlap_pct')
                 adv_doi=$(printf '%s' "$verdict" | jq -r '.advisory.candidate_doi')
-                printf '  - **advisory:** high substring overlap with candidate `%s` (F1=%s, overlap=%s)\n' \
+                printf '  - **advisory:** high token-containment overlap with candidate `%s` (F1=%s, overlap=%s)\n' \
                     "$(sanitize "$adv_doi")" "$adv_f1" "$adv_overlap"
                 ;;
         esac

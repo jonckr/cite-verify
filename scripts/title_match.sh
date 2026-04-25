@@ -188,7 +188,7 @@ VERDICT=$(awk -v f="$F1" 'BEGIN {
     else                print "MISMATCH"
 }')
 
-# Containment computation (non-promoting advisory data).
+# Token-containment computation (non-promoting advisory data).
 # Measures token-recall on the shorter side: intersection / min(expected, canonical)
 # meaningful token count. When the shorter title's tokens are fully contained in
 # the longer, this equals 1.0 (perfect containment). Advisory fires in lint.sh
@@ -223,5 +223,5 @@ jq -n \
         canonical_meaningful_count: $cc,
         expected_normalized: $en,
         canonical_normalized: $cn,
-        containment_overlap_pct: $overlap
+        token_containment_pct: $overlap
     }'

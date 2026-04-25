@@ -12,8 +12,8 @@ if [ "$VERDICT" = "EXACT" ] || [ "$VERDICT" = "STRONG" ] || [ "$VERDICT" = "STRO
     echo "FAIL: long-title containment should NOT auto-promote to VERIFIED/EXACT" >&2
     exit 1
 fi
-# Extract overlap_pct from title_match.sh output (new field).
-OVERLAP=$(printf '%s' "$OUT" | jq -r '.containment_overlap_pct // 0')
+# Extract token_containment_pct from title_match.sh output.
+OVERLAP=$(printf '%s' "$OUT" | jq -r '.token_containment_pct // 0')
 if [ "$(printf '%s' "$OVERLAP" | awk '{print ($1 >= 0.90)}')" != "1" ]; then
     echo "FAIL: containment_overlap_pct=$OVERLAP, want >= 0.90" >&2
     exit 1
