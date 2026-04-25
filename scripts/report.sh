@@ -41,6 +41,18 @@ sanitize() {
         '
 }
 
+# Map status to plaintext severity icon (no emoji per user constraint).
+severity_icon() {
+    case "$1" in
+        VERIFIED)                  printf '[OK]' ;;
+        PARTIAL_MATCH)             printf '[?]' ;;
+        METADATA_MISMATCH)         printf '[!]' ;;
+        NOT_FOUND)                 printf '[X]' ;;
+        NEEDS_MANUAL_VERIFICATION) printf '[TODO]' ;;
+        *)                         printf '[?]' ;;
+    esac
+}
+
 # Count by status.
 total=$(wc -l < "$VERDICTS_FILE" | tr -d ' ')
 verified=$(grep -c '"status":"VERIFIED"' "$VERDICTS_FILE" || echo 0)
@@ -109,8 +121,6 @@ fi
 
 # Detailed findings.
 printf '## All findings\n\n'
-printf '| # | Status | Citation |\n'
-printf '|---|--------|----------|\n'
 while IFS= read -r verdict; do
     idx=$(printf '%s' "$verdict" | jq -r '.index')
     status=$(printf '%s' "$verdict" | jq -r '.status')
@@ -118,17 +128,38 @@ while IFS= read -r verdict; do
     claimed_authors=$(printf '%s' "$verdict" | jq -r '.claimed.authors[0] // ""')
     claimed_year=$(printf '%s' "$verdict" | jq -r '.claimed.year // ""')
 
-    icon=""
-    case "$status" in
-        VERIFIED) icon="OK" ;;
-        PARTIAL_MATCH) icon="WARN" ;;
-        METADATA_MISMATCH) icon="FAIL" ;;
-        NOT_FOUND) icon="FAIL" ;;
-        *) icon="?" ;;
-    esac
-
+    icon=$(severity_icon "$status")
     short=$(sanitize "$claimed_authors $claimed_year $claimed_title" | cut -c1-100)
-    printf '| %s | %s %s | %s |\n' "$idx" "$icon" "$status" "$short"
+    printf '%s **[%s]** %s -- %s\n' "$icon" "$status" "$idx" "$short"
+
+    # Render diagnosis sub-bullets when present (Task 15).
+    diag_reason=$(printf '%s' "$verdict" | jq -r '.diagnosis.reason // ""')
+    diag_context=$(printf '%s' "$verdict" | jq -r '.diagnosis.context // ""')
+    if [ -n "$diag_reason" ]; then
+        # diag_reason is a trusted enum code; diag_context is external and must be sanitized.
+        printf '  - **diagnosis.reason:** `%s`\n' "$diag_reason"
+        printf '  - **diagnosis.context:** %s\n' "$(sanitize "$diag_context")"
+    fi
+
+    # Render advisory sub-bullets when present (Task 15).
+    adv_type=$(printf '%s' "$verdict" | jq -r '.advisory.type // ""')
+    if [ -n "$adv_type" ]; then
+        case "$adv_type" in
+            book_candidate)
+                adv_doi=$(printf '%s' "$verdict" | jq -r '.advisory.doi')
+                adv_title=$(printf '%s' "$verdict" | jq -r '.advisory.title')
+                printf '  - **advisory:** matched a book-chapter. Candidate book record: `%s` - %s\n' \
+                    "$(sanitize "$adv_doi")" "$(sanitize "$adv_title")"
+                ;;
+            substring_match)
+                adv_f1=$(printf '%s' "$verdict" | jq -r '.advisory.f1')
+                adv_overlap=$(printf '%s' "$verdict" | jq -r '.advisory.overlap_pct')
+                adv_doi=$(printf '%s' "$verdict" | jq -r '.advisory.candidate_doi')
+                printf '  - **advisory:** high substring overlap with candidate `%s` (F1=%s, overlap=%s)\n' \
+                    "$(sanitize "$adv_doi")" "$adv_f1" "$adv_overlap"
+                ;;
+        esac
+    fi
 done < "$VERDICTS_FILE"
 
 # Footer with feedback link.
