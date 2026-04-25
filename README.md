@@ -121,23 +121,28 @@ textutil -convert txt -stdout -- paper.docx | ~/.claude/skills/cite-verify/scrip
 
 ## Scope and limits
 
-This is v0.1. Deliberately narrow scope.
+This is v0.2. Deliberately narrow scope.
 
 **In scope:**
 - DOI-based lookup (Crossref `/works/{doi}`)
 - NBER working paper lookup (via DOI pattern `10.3386/wXXXXX`)
 - Title + author search (Crossref `/works` with `query.bibliographic` and `query.author`)
-- Plain text, Markdown, BibTeX, and `.docx` input (the last macOS only)
+- Plain text, Markdown, `.bib` (BibTeX), and `.docx` input (the last macOS only)
+- Hash-pinned isolated `python3 -I` BibTeX parser (handles nested braces, TeX accents, `@string` macros, BOM-prefixed files, and APA `2022a/b/c` year suffixes)
+- Edition-marker normalization in title matching
+- Two non-promoting advisories on `PARTIAL_MATCH` (book-vs-chapter candidate, substring-containment candidate)
+- Structured `diagnosis: {reason, context}` object on every `NEEDS_MANUAL_VERIFICATION` verdict
+- Severity icons and `DUPLICATE_ENTRY` warnings in the report
 - Maximum 60 citations per invocation
 - Maximum 1 MB input per invocation
 
-**Out of scope for v0.1:**
+**Out of scope for v0.2:**
 - arXiv API lookups (deferred - arXiv has a 3-second rate limit and returns Atom XML, adding complexity)
-- OpenAlex (deferred - now requires an API key as of Feb 2026)
+- OpenAlex (deferred to v0.3 - will be opt-out fallback after Crossref `NOT_FOUND`)
 - Claim grounding (checking whether the cited source actually supports a claim - different problem, different tool)
-- Full BibTeX parser (handles the naive case; complex nested braces and `@string` macros will parse imperfectly)
 - Retraction detection (a cached canonical record might still show a paper that's since been retracted)
 - Non-Latin scripts in titles (depends on Unicode normalization quality)
+- Auto-fix mode (rewriting the source document with corrected citations)
 
 ## Privacy
 
