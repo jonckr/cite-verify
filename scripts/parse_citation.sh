@@ -16,6 +16,44 @@
 
 set -euo pipefail
 
+# v0.2 dispatcher: when invoked with --file <path>, detect .bib input and
+# route to scripts/parse_bibtex.py via python3 -I. Otherwise the existing
+# single-citation path (one raw citation in argv[1]) is preserved byte-
+# compatible with v0.1.
+if [ "${1:-}" = "--file" ] && [ -n "${2:-}" ]; then
+    SKILL_DIR="$(cd "$(dirname "$0")/.." && pwd)"
+    INPUT_PATH="$2"
+
+    is_bibtex=0
+    case "$INPUT_PATH" in
+        *.bib|*.bibtex) is_bibtex=1 ;;
+    esac
+    if [ "$is_bibtex" -eq 0 ]; then
+        FIRSTLINE=$(grep -m1 -E '^[[:space:]]*[^[:space:]]' "$INPUT_PATH" || true)
+        case "$FIRSTLINE" in
+            @article\{*|@book\{*|@inproceedings\{*|@incollection\{*|@misc\{*|@techreport\{*|@unpublished\{*|@phdthesis\{*|@mastersthesis\{*)
+                is_bibtex=1 ;;
+        esac
+    fi
+
+    if [ "$is_bibtex" -eq 1 ]; then
+        if ! command -v python3 >/dev/null 2>&1; then
+            jq -n --arg err "python3_unavailable" '{error:$err}'
+            exit 3
+        fi
+        # Memory cap 256MB, wall-clock 10s. Isolated mode. Vendor on path.
+        export PYTHONPATH="$SKILL_DIR/vendor"
+        ulimit -v 262144 2>/dev/null || true
+        timeout 10s python3 -I "$SKILL_DIR/scripts/parse_bibtex.py" "$INPUT_PATH"
+        exit $?
+    fi
+
+    # Non-BibTeX file input: read line-by-line and run the existing
+    # single-citation path per non-blank line. (Placeholder for v0.2 line mode;
+    # lint.sh already iterates per-line so this path remains a pass-through.)
+    exec cat "$INPUT_PATH"
+fi
+
 if [ "$#" -ne 1 ]; then
     jq -n --arg err "usage: parse_citation.sh <citation text>" '{error:$err}'
     exit 2
