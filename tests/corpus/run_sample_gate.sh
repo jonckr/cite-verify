@@ -26,6 +26,7 @@ while IFS= read -r exp; do
     KEY=$(printf '%s' "$exp" | jq -r '.entry_key')
     WANT_V=$(printf '%s' "$exp" | jq -r '.expected_verdict')
     WANT_DOI=$(printf '%s' "$exp" | jq -r '.expected_doi')
+    WANT_ADV=$(printf '%s' "$exp" | jq -r '.expected_advisory // "none"')
 
     ACTUAL=$(grep "\"entry_key\":\"$KEY\"" "$TMP/actual.jsonl" || true)
     if [ -z "$ACTUAL" ]; then
@@ -34,6 +35,7 @@ while IFS= read -r exp; do
     fi
     GOT_V=$(printf '%s' "$ACTUAL" | jq -r '.status')
     GOT_DOI=$(printf '%s' "$ACTUAL" | jq -r '.matched.doi // ""')
+    GOT_ADV=$(printf '%s' "$ACTUAL" | jq -r '.advisory.type // "none"')
 
     if [ "$GOT_V" != "$WANT_V" ]; then
         echo "FAIL: $KEY - verdict got=$GOT_V want=$WANT_V" >&2
@@ -41,6 +43,10 @@ while IFS= read -r exp; do
     fi
     if [ "$WANT_DOI" != "null" ] && [ "$GOT_DOI" != "$WANT_DOI" ]; then
         echo "FAIL: $KEY - DOI got=$GOT_DOI want=$WANT_DOI" >&2
+        FAILS=$((FAILS + 1))
+    fi
+    if [ "$WANT_ADV" != "none" ] && [ "$GOT_ADV" != "$WANT_ADV" ]; then
+        echo "FAIL: $KEY - advisory.type got=$GOT_ADV want=$WANT_ADV" >&2
         FAILS=$((FAILS + 1))
     fi
 done < <(jq -c '.[]' "$MANIFEST")

@@ -27,7 +27,7 @@
     "entry_key": "ramey2013",
     "expected_verdict": "PARTIAL_MATCH",
     "expected_doi": "10.1257/aer.103.3.129",
-    "expected_advisory": "substring_match",
+    "expected_advisory": "token_containment",
     "note": "substring match: cited title 'Government Spending Multipliers Slack Historical Data' is a subset of Crossref full title; F1~0.67, containment=1.0 fires advisory"
   },
   {
