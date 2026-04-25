@@ -56,7 +56,18 @@ MATCHER="$SKILL_DIR/scripts/title_match.sh"
 LOOKUP="$SKILL_DIR/scripts/crossref_lookup.sh"
 PARSER="$SKILL_DIR/scripts/parse_citation.sh"
 REPORT="$SKILL_DIR/scripts/report.sh"
+
+# Log file setup with read-only directory fallback (Tier-C, D7).
 LOG_FILE="$SKILL_DIR/logs/verifications.jsonl"
+LOG_DIR="$(dirname "$LOG_FILE")"
+
+if [ ! -d "$LOG_DIR" ] || ! { : > "$LOG_DIR/.writable_probe" 2>/dev/null; }; then
+    FALLBACK="${TMPDIR:-/tmp}/cite-verify-verifications-${USER:-anon}.jsonl"
+    echo "warning: log fallback - $LOG_DIR unwritable; using $FALLBACK" >&2
+    LOG_FILE="$FALLBACK"
+else
+    rm -f "$LOG_DIR/.writable_probe"
+fi
 
 MAX_INPUT_BYTES=1048576   # 1 MB
 MAX_CITATIONS=60
