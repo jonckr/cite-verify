@@ -25,7 +25,7 @@
 set -euo pipefail
 
 CROSSREF_BASE="https://api.crossref.org"
-USER_AGENT="cite-verify/0.1 (+https://github.com/jonckr/cite-verify; mailto:cite-verify@jonckr.dev)"
+USER_AGENT="cite-verify/0.2 (+https://github.com/jonckr/cite-verify; mailto:cite-verify@jonckr.dev)"
 TIMEOUT_SECONDS=10
 MAX_RESPONSE_BYTES=2000000
 

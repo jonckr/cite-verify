@@ -79,6 +79,11 @@ trap 'rm -rf "$TMPDIR_LOCAL"' EXIT INT TERM
 EMIT_VERDICTS=""
 if [ "${1:-}" = "--emit-verdicts" ]; then
     EMIT_VERDICTS="$2"
+    # Refuse symlink at the destination to prevent redirect attacks (per /cso Note #4).
+    if [ -L "$EMIT_VERDICTS" ]; then
+        echo "error: --emit-verdicts target is a symlink: $EMIT_VERDICTS" >&2
+        exit 2
+    fi
     shift 2
 fi
 
