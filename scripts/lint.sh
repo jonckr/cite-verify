@@ -141,6 +141,32 @@ tr -d '\000' < "$TMPDIR_LOCAL/input.raw" > "$TMPDIR_LOCAL/input.clean"
 
 : > "$TMPDIR_LOCAL/records.jsonl"
 
+# Vendor integrity gate: for .bib input, verify vendor checksums before
+# dispatching to parse_bibtex.py. Fail closed with NEEDS_MANUAL if tampered.
+if [ "$INPUT_TYPE" = "bib" ]; then
+    if ! "$SKILL_DIR/scripts/verify_deps.sh" >/dev/null 2>&1; then
+        echo "error: vendor integrity check failed; run scripts/install_deps.sh to reinstall" >&2
+        diagnosis_reason="deps_integrity_fail"
+        diagnosis_context="vendor integrity check failed; re-run scripts/install_deps.sh"
+        jq -nc \
+            --arg status "NEEDS_MANUAL_VERIFICATION" \
+            --arg lookup_mode "none" \
+            --arg reason "$diagnosis_reason" \
+            --arg context "$diagnosis_context" \
+            '{
+                index: 1,
+                status: $status,
+                lookup_mode: $lookup_mode,
+                claimed: {raw: "(.bib input)", title: null, authors: [], year: null, doi: null},
+                lookup: {ok: false, error: "deps_integrity_fail", records: []},
+                match: {verdict: "NEEDS_MANUAL_VERIFICATION", f1: 0},
+                diagnosis: {reason: $reason, context: $context}
+            }' >> "$TMPDIR_LOCAL/verdicts.jsonl"
+        "$REPORT" "$TMPDIR_LOCAL/verdicts.jsonl"
+        exit 1
+    fi
+fi
+
 if [ "$INPUT_TYPE" = "bib" ]; then
     # BibTeX path: call parse_bibtex.py on the whole file, get a JSON array,
     # then write one record per line (jsonl) for the shared lookup loop.
