@@ -89,6 +89,39 @@ else
     cat > "$TMPDIR_LOCAL/input.raw"
 fi
 
+# Detect .bib input type for python3 gate.
+INPUT_TYPE="text"
+if [ -n "$INPUT_FILE" ]; then
+    case "$INPUT_FILE" in
+        *.bib|*.BIB) INPUT_TYPE="bib" ;;
+    esac
+fi
+
+# Python availability gate: .bib input requires python3.
+# Emit a single NEEDS_MANUAL verdict and skip to report if python3 is absent.
+# Use `python3 --version` rather than `command -v` so a stub that exits nonzero
+# is treated as unavailable (allows tests to shadow with a broken stub).
+if [ "$INPUT_TYPE" = "bib" ] && ! python3 --version >/dev/null 2>&1; then
+    mkdir -p "$TMPDIR_LOCAL"
+    : > "$TMPDIR_LOCAL/verdicts.jsonl"
+    jq -nc \
+        --arg status "NEEDS_MANUAL_VERIFICATION" \
+        --arg lookup_mode "none" \
+        --arg reason "python3_unavailable" \
+        --arg context "python3 not found on PATH; install Python 3.9+ or convert .bib to plain text" \
+        '{
+            index: 1,
+            status: $status,
+            lookup_mode: $lookup_mode,
+            claimed: {raw: "(.bib input)", title: null, authors: [], year: null, doi: null},
+            lookup: {ok: false, error: "python3 unavailable", records: []},
+            match: {verdict: "NEEDS_MANUAL_VERIFICATION", f1: 0},
+            diagnosis: {reason: $reason, context: $context}
+        }' >> "$TMPDIR_LOCAL/verdicts.jsonl"
+    "$REPORT" "$TMPDIR_LOCAL/verdicts.jsonl"
+    exit 0
+fi
+
 # Size bound check.
 input_size=$(wc -c < "$TMPDIR_LOCAL/input.raw" | tr -d ' ')
 if [ "$input_size" -gt "$MAX_INPUT_BYTES" ]; then
@@ -145,20 +178,51 @@ while IFS= read -r record; do
     first_author=$(printf '%s' "$record" | jq -r '.authors[0] // ""')
     raw=$(printf '%s' "$record" | jq -r '.raw // ""')
 
+    # Diagnosis fields - set when status will be NEEDS_MANUAL_VERIFICATION.
+    diagnosis_reason=""
+    diagnosis_context=""
+
     # Determine query path priority: DOI > NBER > arXiv > title search.
     lookup_result='{"ok":false,"error":"no lookup attempted","records":[]}'
     lookup_mode="none"
     if [ -n "$doi" ]; then
         lookup_mode="doi"
-        lookup_result=$("$LOOKUP" doi "$doi" 2>/dev/null || echo '{"ok":false,"error":"lookup failed","records":[]}')
+        lookup_result=$("$LOOKUP" doi "$doi" 2>/dev/null || echo '{"ok":false,"error":"network_error","records":[]}')
     elif [ -n "$nber" ]; then
         lookup_mode="nber"
-        lookup_result=$("$LOOKUP" nber "$nber" 2>/dev/null || echo '{"ok":false,"error":"lookup failed","records":[]}')
+        lookup_result=$("$LOOKUP" nber "$nber" 2>/dev/null || echo '{"ok":false,"error":"network_error","records":[]}')
     elif [ -n "$title" ] && [ ${#title} -ge 10 ]; then
         lookup_mode="search"
-        lookup_result=$("$LOOKUP" search "$title" "$first_author" 2>/dev/null || echo '{"ok":false,"error":"lookup failed","records":[]}')
+        lookup_result=$("$LOOKUP" search "$title" "$first_author" 2>/dev/null || echo '{"ok":false,"error":"network_error","records":[]}')
     else
         lookup_mode="insufficient_data"
+    fi
+
+    # Inspect lookup failure to set diagnosis codes.
+    # crossref_lookup.sh emits {ok:false, error:"<msg>", code:"<code>", records:[]}.
+    # When curl itself fails (network_error stub), the fallback JSON has error:"network_error".
+    # When crossref_lookup.sh catches an HTTP error, code="http_error" and error="Crossref returned HTTP NNN".
+    if [ "$(printf '%s' "$lookup_result" | jq -r '.ok // false')" = "false" ]; then
+        lookup_err=$(printf '%s' "$lookup_result" | jq -r '.error // ""')
+        lookup_code=$(printf '%s' "$lookup_result" | jq -r '.code // ""')
+        if [ "$lookup_err" = "network_error" ]; then
+            diagnosis_reason="network_unavailable"
+            diagnosis_context="network unreachable; check connectivity"
+        elif [ "$lookup_code" = "http_error" ]; then
+            # Extract the HTTP status code from the error message.
+            http_sc=$(printf '%s' "$lookup_err" | grep -oE '[0-9]{3}' | head -1 || echo "")
+            if [ "$http_sc" = "429" ]; then
+                diagnosis_reason="crossref_rate_limited"
+                diagnosis_context="Crossref returned 429 after 3 retries"
+            elif printf '%s' "$http_sc" | grep -qE '^5'; then
+                diagnosis_reason="backend_server_error"
+                diagnosis_context="Crossref returned HTTP ${http_sc}; try again later"
+            else
+                diagnosis_reason="network_unavailable"
+                diagnosis_context="network unreachable (HTTP ${http_sc}); check connectivity"
+            fi
+        fi
+        # lookup_mode=insufficient_data and ok=false is not an HTTP error; no diagnosis set.
     fi
 
     # If the lookup succeeded, match the claimed title against the top result.
@@ -202,6 +266,8 @@ while IFS= read -r record; do
 
     # Build the verdict record. -c for compact single-line output so the
     # downstream logging loop can read one verdict per line.
+    # Diagnosis is injected only when status=NEEDS_MANUAL_VERIFICATION and
+    # diagnosis_reason is non-empty (plan D1 shape).
     jq -nc \
         --argjson idx "$idx" \
         --arg status "$status" \
@@ -209,14 +275,19 @@ while IFS= read -r record; do
         --argjson record "$record" \
         --argjson lookup "$lookup_result" \
         --argjson match "$match_result" \
-        '{
+        --arg diagnosis_reason "${diagnosis_reason:-}" \
+        --arg diagnosis_context "${diagnosis_context:-}" \
+        '({
             index: $idx,
             status: $status,
             lookup_mode: $lookup_mode,
             claimed: $record,
             lookup: $lookup,
             match: $match
-        }' >> "$TMPDIR_LOCAL/verdicts.jsonl"
+        })
+        | if $diagnosis_reason != "" then
+            . + {diagnosis: {reason: $diagnosis_reason, context: $diagnosis_context}}
+          else . end' >> "$TMPDIR_LOCAL/verdicts.jsonl"
 
     # Advisory injection for PARTIAL_MATCH records (non-promoting per CCG A2).
     # Book advisory fires when Crossref top hit is a book-chapter and a sibling
