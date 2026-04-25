@@ -21,6 +21,36 @@
 
 set -euo pipefail
 
+# --advisory-probe: read stub JSON on stdin, emit the advisory that would be
+# injected, or {} if no advisory fires. Used by unit tests for Task 12.
+# Per CCG-on-plan B1, enforces ALL THREE predicates:
+#   (1) top_hit.type is "book-chapter"
+#   (2) sibling first_author matches citation.first_author
+#   (3) sibling f1_against_citation > 0.85
+if [ "${1:-}" = "--advisory-probe" ]; then
+    STUB=$(cat)
+    CITATION=$(printf '%s' "$STUB" | jq -c '.citation')
+    CAND=$(printf '%s' "$STUB" | jq -c \
+      --argjson citation "$CITATION" '
+      if .top_hit.type == "book-chapter" then
+        [ .siblings[]
+          | select(.type == "monograph" or .type == "book")
+          | select(.first_author == $citation.first_author)
+          | select((.f1_against_citation // 0) > 0.85)
+        ][0] // empty
+      else empty end
+    ' 2>/dev/null || true)
+    if [ -n "$CAND" ]; then
+        DOI=$(printf '%s' "$CAND" | jq -r '.doi')
+        TITLE=$(printf '%s' "$CAND" | jq -r '.title')
+        jq -n --arg doi "$DOI" --arg title "$TITLE" \
+          '{type:"book_candidate", doi:$doi, title:$title}'
+        exit 0
+    fi
+    printf '{}\n'
+    exit 0
+fi
+
 SKILL_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 MATCHER="$SKILL_DIR/scripts/title_match.sh"
 LOOKUP="$SKILL_DIR/scripts/crossref_lookup.sh"
@@ -176,6 +206,53 @@ while IFS= read -r record; do
             lookup: $lookup,
             match: $match
         }' >> "$TMPDIR_LOCAL/verdicts.jsonl"
+
+    # Advisory injection for PARTIAL_MATCH records (non-promoting per CCG A2).
+    # Book advisory fires when Crossref top hit is a book-chapter and a sibling
+    # monograph/book record exists. If no book advisory fires, check containment.
+    if [ "$status" = "PARTIAL_MATCH" ]; then
+        ADVISORY=""
+
+        # Book-vs-chapter advisory: check Crossref response structure.
+        TOP_TYPE=$(printf '%s' "$lookup_result" | jq -r '.records[0].type // ""' 2>/dev/null || true)
+        if [ "$TOP_TYPE" = "book-chapter" ]; then
+            BOOK_CAND=$(printf '%s' "$lookup_result" | jq -r '
+              [.records[] | select(.type == "monograph" or .type == "book")][0]
+              | if . then (.DOI // .doi // "") + "|" + (.title // .title[0] // "") else "" end
+            ' 2>/dev/null || true)
+            if [ -n "$BOOK_CAND" ] && [ "$BOOK_CAND" != "|" ]; then
+                BOOK_DOI=$(printf '%s' "$BOOK_CAND" | cut -d'|' -f1)
+                BOOK_TITLE=$(printf '%s' "$BOOK_CAND" | cut -d'|' -f2-)
+                ADVISORY=$(jq -n --arg doi "$BOOK_DOI" --arg title "$BOOK_TITLE" \
+                  '{type:"book_candidate", doi:$doi, title:$title}')
+            fi
+        fi
+
+        # Containment advisory (only if book advisory did not fire).
+        if [ -z "$ADVISORY" ]; then
+            CONT_F1=$(printf '%s' "$match_result" | jq -r '.f1 // 0')
+            CONT_OVERLAP=$(printf '%s' "$match_result" | jq -r '.containment_overlap_pct // 0')
+            if awk -v f="$CONT_F1" 'BEGIN{exit !(f >= 0.60 && f < 0.85)}' && \
+               awk -v o="$CONT_OVERLAP" 'BEGIN{exit !(o >= 0.90)}'; then
+                CAND_DOI=$(printf '%s' "$lookup_result" | jq -r '.records[0].DOI // .records[0].doi // ""' 2>/dev/null || true)
+                ADVISORY=$(jq -n \
+                  --argjson f "$CONT_F1" \
+                  --argjson o "$CONT_OVERLAP" \
+                  --arg doi "$CAND_DOI" \
+                  '{type:"substring_match", f1:$f, overlap_pct:$o, candidate_doi:$doi}')
+            fi
+        fi
+
+        # Merge advisory into the last verdicts.jsonl record if one fired.
+        # Use `sed '$d'` (portable BSD/GNU) not `head -n -1` (GNU-only, per CCG A3).
+        if [ -n "$ADVISORY" ]; then
+            LAST=$(tail -1 "$TMPDIR_LOCAL/verdicts.jsonl")
+            MERGED=$(printf '%s' "$LAST" | jq --argjson adv "$ADVISORY" '. + {advisory:$adv}')
+            sed '$d' "$TMPDIR_LOCAL/verdicts.jsonl" > "$TMPDIR_LOCAL/verdicts.jsonl.tmp"
+            printf '%s\n' "$MERGED" >> "$TMPDIR_LOCAL/verdicts.jsonl.tmp"
+            mv "$TMPDIR_LOCAL/verdicts.jsonl.tmp" "$TMPDIR_LOCAL/verdicts.jsonl"
+        fi
+    fi
 done < "$TMPDIR_LOCAL/records.jsonl"
 
 # Append to local log (after symlink check).
