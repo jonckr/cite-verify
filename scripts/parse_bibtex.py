@@ -128,6 +128,7 @@ def entry_to_record(entry):
     else:
         title = None
     return {
+        "entry_key": entry.get("ID", ""),
         "authors": normalize_authors(filtered.get("author", "")),
         "year": normalize_year(filtered.get("year", "")),
         "title": title,

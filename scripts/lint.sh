@@ -75,6 +75,13 @@ MAX_CITATIONS=60
 TMPDIR_LOCAL=$(mktemp -d -t citeverify-lint)
 trap 'rm -rf "$TMPDIR_LOCAL"' EXIT INT TERM
 
+# --emit-verdicts <path>: copy the final verdicts.jsonl to that path after the run.
+EMIT_VERDICTS=""
+if [ "${1:-}" = "--emit-verdicts" ]; then
+    EMIT_VERDICTS="$2"
+    shift 2
+fi
+
 # Read input. Accept file path as first arg, or stdin if arg is "-" or absent.
 INPUT_FILE=""
 if [ "$#" -ge 1 ] && [ "$1" != "-" ]; then
@@ -132,11 +139,33 @@ fi
 # Strip null bytes for safety.
 tr -d '\000' < "$TMPDIR_LOCAL/input.raw" > "$TMPDIR_LOCAL/input.clean"
 
-# Extract individual citations. Strategy: awk paragraph mode splits on
-# blank lines; we collapse each paragraph to a single line, and the
-# output file contains one citation per line. Downstream we read
-# line-by-line — simple and portable.
-awk '
+: > "$TMPDIR_LOCAL/records.jsonl"
+
+if [ "$INPUT_TYPE" = "bib" ]; then
+    # BibTeX path: call parse_bibtex.py on the whole file, get a JSON array,
+    # then write one record per line (jsonl) for the shared lookup loop.
+    # entry_key is included by parse_bibtex.py from the bibtexparser ID field.
+    RAW_BIBTEX_JSON=$(PYTHONPATH="$SKILL_DIR/vendor" python3 -I \
+        "$SKILL_DIR/scripts/parse_bibtex.py" "$TMPDIR_LOCAL/input.clean" 2>/dev/null \
+        || echo '[]')
+    count=$(printf '%s' "$RAW_BIBTEX_JSON" | jq 'length')
+    if [ "$count" -eq 0 ]; then
+        echo "error: no citations found in input" >&2
+        exit 2
+    fi
+    if [ "$count" -gt "$MAX_CITATIONS" ]; then
+        echo "warning: input has more than $MAX_CITATIONS citations, using first $MAX_CITATIONS" >&2
+    fi
+    # Write one record per line, capped at MAX_CITATIONS. Augment each record with
+    # a .raw field (synthetic, for logging) since parse_bibtex.py does not emit one.
+    printf '%s' "$RAW_BIBTEX_JSON" | jq -c \
+        --argjson cap "$MAX_CITATIONS" \
+        '.[:$cap][] | . + {raw: ("@" + (.type // "misc") + "{" + (.entry_key // "") + "}")}' \
+        >> "$TMPDIR_LOCAL/records.jsonl"
+else
+    # Plain-text path: awk paragraph mode splits on blank lines; we collapse each
+    # paragraph to a single line. Downstream reads one citation per line.
+    awk '
 BEGIN { RS="" }
 {
     gsub(/[[:space:]]+/, " ");
@@ -145,23 +174,22 @@ BEGIN { RS="" }
 }
 ' "$TMPDIR_LOCAL/input.clean" > "$TMPDIR_LOCAL/citations.lines"
 
-# Collect parsed records. Limit to MAX_CITATIONS to prevent DoS.
-count=0
-: > "$TMPDIR_LOCAL/records.jsonl"
-while IFS= read -r content || [ -n "$content" ]; do
-    [ -z "$content" ] && continue
-    [ ${#content} -lt 10 ] && continue
-    count=$((count + 1))
-    if [ "$count" -gt "$MAX_CITATIONS" ]; then
-        echo "warning: input has more than $MAX_CITATIONS citations, stopping" >&2
-        break
-    fi
-    "$PARSER" "$content" >> "$TMPDIR_LOCAL/records.jsonl"
-done < "$TMPDIR_LOCAL/citations.lines"
+    count=0
+    while IFS= read -r content || [ -n "$content" ]; do
+        [ -z "$content" ] && continue
+        [ ${#content} -lt 10 ] && continue
+        count=$((count + 1))
+        if [ "$count" -gt "$MAX_CITATIONS" ]; then
+            echo "warning: input has more than $MAX_CITATIONS citations, stopping" >&2
+            break
+        fi
+        "$PARSER" "$content" >> "$TMPDIR_LOCAL/records.jsonl"
+    done < "$TMPDIR_LOCAL/citations.lines"
 
-if [ "$count" -eq 0 ]; then
-    echo "error: no citations found in input" >&2
-    exit 2
+    if [ "$count" -eq 0 ]; then
+        echo "error: no citations found in input" >&2
+        exit 2
+    fi
 fi
 
 # For each parsed citation, look up Crossref and match title.
@@ -266,12 +294,17 @@ while IFS= read -r record; do
 
     # Build the verdict record. -c for compact single-line output so the
     # downstream logging loop can read one verdict per line.
+    # entry_key is present when input was a .bib file (threaded from bibtexparser ID).
     # Diagnosis is injected only when status=NEEDS_MANUAL_VERIFICATION and
     # diagnosis_reason is non-empty (plan D1 shape).
+    entry_key=$(printf '%s' "$record" | jq -r '.entry_key // ""')
+    matched_doi=$(printf '%s' "$lookup_result" | jq -r '.records[0].DOI // ""' 2>/dev/null || true)
     jq -nc \
         --argjson idx "$idx" \
         --arg status "$status" \
         --arg lookup_mode "$lookup_mode" \
+        --arg entry_key "$entry_key" \
+        --arg matched_doi "$matched_doi" \
         --argjson record "$record" \
         --argjson lookup "$lookup_result" \
         --argjson match "$match_result" \
@@ -283,8 +316,10 @@ while IFS= read -r record; do
             lookup_mode: $lookup_mode,
             claimed: $record,
             lookup: $lookup,
-            match: $match
+            match: $match,
+            matched: {doi: (if $matched_doi != "" then $matched_doi else null end)}
         })
+        | if $entry_key != "" then . + {entry_key: $entry_key} else . end
         | if $diagnosis_reason != "" then
             . + {diagnosis: {reason: $diagnosis_reason, context: $diagnosis_context}}
           else . end' >> "$TMPDIR_LOCAL/verdicts.jsonl"
@@ -329,7 +364,7 @@ while IFS= read -r record; do
         # Use `sed '$d'` (portable BSD/GNU) not `head -n -1` (GNU-only, per CCG A3).
         if [ -n "$ADVISORY" ]; then
             LAST=$(tail -1 "$TMPDIR_LOCAL/verdicts.jsonl")
-            MERGED=$(printf '%s' "$LAST" | jq --argjson adv "$ADVISORY" '. + {advisory:$adv}')
+            MERGED=$(printf '%s' "$LAST" | jq -c --argjson adv "$ADVISORY" '. + {advisory:$adv}')
             sed '$d' "$TMPDIR_LOCAL/verdicts.jsonl" > "$TMPDIR_LOCAL/verdicts.jsonl.tmp"
             printf '%s\n' "$MERGED" >> "$TMPDIR_LOCAL/verdicts.jsonl.tmp"
             mv "$TMPDIR_LOCAL/verdicts.jsonl.tmp" "$TMPDIR_LOCAL/verdicts.jsonl"
@@ -356,6 +391,11 @@ fi
 
 # Render the markdown report.
 "$REPORT" "$TMPDIR_LOCAL/verdicts.jsonl"
+
+# Copy verdicts to caller-specified path when --emit-verdicts was given.
+if [ -n "$EMIT_VERDICTS" ]; then
+    cp "$TMPDIR_LOCAL/verdicts.jsonl" "$EMIT_VERDICTS"
+fi
 
 # Exit code: 1 if any citation is METADATA_MISMATCH or NOT_FOUND, 0 otherwise.
 if grep -q -E '"status":"(METADATA_MISMATCH|NOT_FOUND)"' "$TMPDIR_LOCAL/verdicts.jsonl"; then
