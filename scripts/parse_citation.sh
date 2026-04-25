@@ -100,6 +100,11 @@ if [ -z "$YEAR" ]; then
     # Fall back to any 4-digit year-looking token.
     YEAR=$(printf '%s' "$CLEANED" | grep -oE '\b(18|19|20)[0-9]{2}\b' | head -n 1 || true)
 fi
+# APA suffix normalization: (2022a) -> 2022. Strip a single lowercase letter
+# immediately following the 4-digit year if the year is in the valid range.
+if [ -n "$YEAR" ]; then
+    YEAR=$(printf '%s' "$YEAR" | sed -E 's/^(18|19|20)([0-9]{2})[a-z]?$/\1\2/')
+fi
 
 # --- Extract authors ---
 # Authors are typically the chunk before the year. Take the substring
